@@ -391,6 +391,14 @@ python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 
 ## 七、版本更新记录 (Changelog)
 
+### Unreleased
+
+- `/v1/audio/speech` 支持流式：安装侧打开 `tts_stream_enabled` 后，`response_format` 为 `pcm` 的请求以 **HTTP/1.1 chunked transfer encoding** 边生成边下发（与 OpenAI speech 端点一致），播放器在首个 chunk 到达时即可起播。开关**默认关闭**，未开启的安装行为不变。
+- 请求字段用 OpenAI 规范里的 `stream_format`（`audio` / `sse`，缺省 `audio`）；`stream` 不属于该 API，**不作为别名接受**，以免客户端以为要了流式却拿到整段文件。`sse` 本网关尚未实现，明确返回 400 而不是悄悄降级。
+- 开关只**允许**流式，不强制：真正分块下发还需要请求带 `stream_format: audio` 且 `response_format` 为 `pcm`。其余组合（不传 `stream_format`、`wav` 等容器）照旧整段返回，**既有客户端行为不变**。`wav` 无法流式是因为 RIFF 头要等最后一个采样才知道长度。
+- 开关可在面板「设置 → 媒体 → 音频接口」勾选，与 TTS / ASR 并排。
+- 流式请求的账本行记 `stream=true` 并带 `ttft_ms`。首个 chunk 发出后无法再换号重试（响应已在链路上），此时不写终止 chunk，客户端可识别出截断，账本记 `upstream_aborted` 或 `client_aborted`；首个 chunk 之前的失败仍走原有换号重试。
+
 本版更新与完整历史版本请查阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
