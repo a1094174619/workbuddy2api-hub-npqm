@@ -299,25 +299,32 @@ class FallbackCheckinTimestampPreservationTests(unittest.TestCase):
     """fallback 保留旧 prev_checkin 时不得重写 updated_iso，避免覆盖当日 last_checkin。"""
 
     def test_prev_checkin_keeps_its_own_updated_iso(self):
+        # 日期必须冻结：checkin_today_of 只认「今天」的快照，把 2026-12-26 写死
+        # 会让断言在 12-27 之后必然失败（CI 从 2026-12-27 起每天都红）。
+        fixed = time.gmtime(calendar.timegm((2026, 12, 26, 9, 0, 0, 0, 0, 0)))
+        today = wb_time.strftime("%Y-%m-%d", fixed)
         with tempfile.TemporaryDirectory(prefix="checkin-fb-") as directory:
             account = _account(directory)
             account.realm = "intl"
             account.credits = {
                 "remain": 100,
-                "updated_iso": "2026-12-26 00:10:00",
+                "updated_iso": today + " 00:10:00",
                 "checkin": {"today_checked_in": False, "today_credit": 25},
             }
-            account.last_checkin = "2026-12-26 09:00:00"
+            account.last_checkin = today + " 09:00:00"
             account.headers = lambda purpose=None: {"Authorization": "Bearer ok"}
             with mock.patch.object(wb_accounts, "http_json",
                                    return_value={"data": {"Response": {"Data": {"Accounts": []}}}}), \
-                 mock.patch.object(wb_accounts.Account, "_fetch_checkin_status", return_value=None):
+                 mock.patch.object(wb_accounts.Account, "_fetch_checkin_status", return_value=None), \
+                 mock.patch.object(wb_time, "localtime", lambda *a: fixed):
                 res = account._fetch_credits_fallback()
-            self.assertTrue(res["ok"])
-            self.assertEqual(res["credits"]["checkin"]["updated_iso"], "2026-12-26 00:10:00")
-            # checkin_today_of must prefer newer local last_checkin over older fallback checkin snapshot.
-            info = wb_management_pool.checkin_today_of(account)
-            self.assertTrue(info["checkin_today"])
+                self.assertTrue(res["ok"])
+                self.assertEqual(res["credits"]["checkin"]["updated_iso"],
+                                 today + " 00:10:00")
+                # checkin_today_of must prefer newer local last_checkin over older
+                # fallback checkin snapshot.
+                info = wb_management_pool.checkin_today_of(account)
+                self.assertTrue(info["checkin_today"])
 
 
 if __name__ == "__main__":
